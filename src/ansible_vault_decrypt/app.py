@@ -3,6 +3,11 @@
 from ansible.parsing.utils.yaml import from_yaml
 from ansible.parsing.vault import VaultSecret
 
+try:
+    from ansible.parsing.vault import VaultSecretsContext
+except ImportError:
+    VaultSecretsContext = None
+
 import argparse
 import os
 from getpass import getpass
@@ -56,15 +61,26 @@ def read_file(file_path):
         exit(1)
 
 
+def build_vault_secrets(vault_secret):
+    vault_secrets = [("default", VaultSecret(vault_secret.encode("utf-8")))]
+
+    if VaultSecretsContext is not None:
+        try:
+            VaultSecretsContext.initialize(VaultSecretsContext(vault_secrets))
+        except RuntimeError:
+            pass
+
+    return vault_secrets
+
+
 def main(vault_secret):
     if args.debug:
         print(":: [DEBUG] Vault password: %s" % vault_secret)
     data = read_file(args.encrypted_file)
     output = ""
     try:
-        unencrypted = from_yaml(
-            data, vault_secrets=[("default", VaultSecret(vault_secret.encode("utf-8")))]
-        )
+        vault_secrets = build_vault_secrets(vault_secret)
+        unencrypted = from_yaml(data, vault_secrets=vault_secrets)
         output = dict_to_yaml(unencrypted)
     except Exception as e:
         print(":: [ERROR] Decryption failure...")
